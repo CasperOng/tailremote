@@ -527,6 +527,25 @@ export function installPanels({
         refreshHud();
       },
     );
+    segmentedField(
+      content,
+      t('panel.swapModifiers'),
+      [
+        ['off', t('panel.off')],
+        ['on', t('panel.on')],
+      ],
+      prefs.swapModifiers ? 'on' : 'off',
+      (v) => {
+        const currentPrefs = getPrefs();
+        if (!currentPrefs) return;
+        const next = v === 'on';
+        if (next === Boolean(currentPrefs.swapModifiers)) return;
+        input?.releaseAll?.();
+        currentPrefs.swapModifiers = next;
+        save();
+      },
+    );
+    content.append(el('p', t('panel.swapModifiersDesc'), 'sub'));
     if (getHost()?.platform === 'windows') {
       const cadBtn = el('button', t('panel.sendCad'), 'panelActionBtn');
       cadBtn.type = 'button';
