@@ -683,3 +683,101 @@ test('Non-Windows host passes Ctrl+Alt+End and Ctrl+Alt+Delete through as normal
     ]);
   }
 });
+
+test('Ctrl/Meta swap is off by default (1:1 mapping)', () => {
+  const { sent, dispatchKey } = createStageHarness();
+  dispatchKey('keydown', { code: 'ControlLeft', ctrlKey: true });
+  dispatchKey('keydown', { code: 'KeyC', ctrlKey: true });
+  dispatchKey('keyup', { code: 'KeyC', ctrlKey: true });
+  dispatchKey('keyup', { code: 'ControlLeft' });
+  assert.deepEqual(sent.map((e) => [e.action, e.code, e.modifiers]), [
+    ['down', 'ControlLeft', 2],
+    ['down', 'KeyC', 2],
+    ['up', 'KeyC', 2],
+    ['up', 'ControlLeft', 0],
+  ]);
+});
+
+test('Ctrl/Meta swap maps physical Ctrl to Meta and Meta to Ctrl', () => {
+  let swap = true;
+  const { sent, dispatchKey, dispatchStage, dispatchWindow, input } = createStageHarness({
+    getRemapModifiers: () => swap,
+  });
+
+  dispatchKey('keydown', { code: 'ControlLeft', ctrlKey: true });
+  dispatchKey('keydown', { code: 'KeyC', ctrlKey: true });
+  dispatchKey('keyup', { code: 'KeyC', ctrlKey: true });
+  dispatchKey('keyup', { code: 'ControlLeft' });
+  assert.deepEqual(sent.map((e) => [e.action, e.code, e.modifiers]), [
+    ['down', 'MetaLeft', 8],
+    ['down', 'KeyC', 8],
+    ['up', 'KeyC', 8],
+    ['up', 'MetaLeft', 0],
+  ]);
+
+  sent.length = 0;
+  dispatchKey('keydown', { code: 'MetaRight', metaKey: true });
+  dispatchKey('keydown', { code: 'KeyV', metaKey: true, shiftKey: true });
+  dispatchKey('keyup', { code: 'KeyV', metaKey: true, shiftKey: true });
+  dispatchKey('keyup', { code: 'MetaRight' });
+  assert.deepEqual(sent.map((e) => [e.action, e.code, e.modifiers]), [
+    ['down', 'ControlRight', 2],
+    ['down', 'KeyV', 3],
+    ['up', 'KeyV', 2],
+    ['up', 'ControlRight', 0],
+  ]);
+
+  // Pointer and wheel modifier flags are swapped too.
+  sent.length = 0;
+  dispatchStage('mousedown', { button: 0, clientX: 640, clientY: 360, metaKey: true });
+  dispatchWindow('mouseup', { button: 0, clientX: 640, clientY: 360, metaKey: true });
+  dispatchStage('wheel', { deltaX: 0, deltaY: 10, metaKey: true });
+  assert.deepEqual(sent.map((e) => [e.type, e.action, e.modifiers]), [
+    ['pointer', 'down', 2],
+    ['pointer', 'up', 2],
+    ['wheel', undefined, 2],
+  ]);
+
+  // On-screen combo helper follows the same mapping.
+  sent.length = 0;
+  input.keyCombo('MetaLeft', 'KeyA');
+  assert.deepEqual(sent.map((e) => [e.action, e.code, e.modifiers]), [
+    ['down', 'ControlLeft', 2],
+    ['down', 'KeyA', 2],
+    ['up', 'KeyA', 2],
+    ['up', 'ControlLeft', 0],
+  ]);
+
+  // Turning the option off restores raw mapping (after releasing held keys).
+  sent.length = 0;
+  input.releaseAll();
+  swap = false;
+  dispatchKey('keydown', { code: 'ControlLeft', ctrlKey: true });
+  dispatchKey('keyup', { code: 'ControlLeft' });
+  assert.deepEqual(sent.map((e) => [e.action, e.code, e.modifiers]), [
+    ['down', 'ControlLeft', 2],
+    ['up', 'ControlLeft', 0],
+  ]);
+});
+
+test('Windows SAS follows swapped modifiers when Ctrl/Meta remapping is enabled', () => {
+  const { sent, dispatchKey } = createStageHarness({
+    getHost: () => ({ platform: 'windows' }),
+    getRemapModifiers: () => true,
+  });
+
+  dispatchKey('keydown', { code: 'MetaLeft', metaKey: true });
+  dispatchKey('keydown', { code: 'AltLeft', metaKey: true, altKey: true });
+  sent.length = 0;
+  const res = dispatchKey('keydown', { code: 'End', metaKey: true, altKey: true });
+  assert.equal(res.prevented, true);
+  assert.deepEqual(sent.map((e) => (e.type === 'key' ? [e.type, e.action, e.code] : [e.type])), [
+    ['key', 'up', 'ControlLeft'],
+    ['key', 'up', 'AltLeft'],
+    ['sas'],
+  ]);
+
+  sent.length = 0;
+  dispatchKey('keydown', { code: 'End', ctrlKey: true, altKey: true });
+  assert.equal(sent.some((e) => e.type === 'sas'), false);
+});

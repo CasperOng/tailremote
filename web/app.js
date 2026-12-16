@@ -73,6 +73,7 @@ const DEFAULTS = {
   touch: 'trackpad',
   view: 'fit',
   hud: false,
+  swapModifiers: false,
 };
 
 startViewer();
@@ -234,12 +235,24 @@ function startViewer() {
     const prev = $('full').previousElementSibling;
     if (prev?.classList.contains('divider')) prev.hidden = hideFull;
   };
+  const fullscreenLockKeys = ['Escape', 'Tab', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight'];
+  const syncKeyboardLock = (active) => {
+    const keyboard = navigator.keyboard;
+    if (!keyboard) return;
+    try {
+      if (active && typeof keyboard.lock === 'function') {
+        const pending = keyboard.lock(fullscreenLockKeys);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } else if (!active && typeof keyboard.unlock === 'function') {
+        keyboard.unlock();
+      }
+    } catch {}
+  };
   document.addEventListener('fullscreenchange', () => {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    if (active) navigator.keyboard?.lock?.(['Escape']).catch(() => {});
-    else navigator.keyboard?.unlock?.();
+    syncKeyboardLock(active);
   });
   window.addEventListener('resize', () => {
     syncFullscreenButton();
@@ -574,6 +587,7 @@ function startViewer() {
     softKeyboard: $('softKeyboard'),
     mode: () => prefs?.touch || 'trackpad',
     getHost,
+    getRemapModifiers: () => Boolean(prefs?.swapModifiers),
     send: (data) => current?.sendInput(data) ?? false,
     cancelPending: () => current?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,

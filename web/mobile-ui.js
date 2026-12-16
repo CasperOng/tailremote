@@ -251,6 +251,18 @@ export function installMobileUI({
             ['MetaLeft', 'KeyC', '⌘C'],
             ['MetaLeft', 'KeyV', '⌘V'],
           ];
+    if (getPrefs?.()?.swapModifiers) {
+      // With Ctrl/Meta swapped, each physical modifier sends the opposite key.
+      const swapCode = (code) =>
+        code === 'ControlLeft' ? 'MetaLeft' : code === 'MetaLeft' ? 'ControlLeft' : code;
+      for (let i = 0; i < mods.length; i++) {
+        const [code] = mods[i];
+        if (code !== 'ControlLeft' && code !== 'MetaLeft') continue;
+        const opposite = mods.find(([c]) => c === swapCode(code));
+        if (opposite) mods[i] = [code, opposite[1]];
+      }
+      for (const combo of quickCombos) combo[0] = swapCode(combo[0]);
+    }
 
     const preventBlur = (btn) => {
       btn.addEventListener('pointerdown', (e) => e.preventDefault());

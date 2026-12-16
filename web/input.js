@@ -15,11 +15,27 @@ const modifierBits = {
 };
 const buttonBits = [1, 4, 2, 8, 16];
 const clamp = (n) => Math.max(0, Math.min(1, n));
+const swapModifierCode = (code) => {
+  if (code === 'ControlLeft') return 'MetaLeft';
+  if (code === 'MetaLeft') return 'ControlLeft';
+  if (code === 'ControlRight') return 'MetaRight';
+  if (code === 'MetaRight') return 'ControlRight';
+  return code;
+};
+const swapModifierBits = (flags = 0) => {
+  const ctrl = flags & 2;
+  const meta = flags & 8;
+  return (flags & ~0x0a) | (ctrl ? 8 : 0) | (meta ? 2 : 0);
+};
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, onBeforePaste, onRemoteClipboardAction }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getRemapModifiers, onBeforePaste, onRemoteClipboardAction }) {
   const rawTransmit = send;
+  const remapModifiersEnabled = () => Boolean(getRemapModifiers?.());
   let wireButtons = 0;
   function transmit(event) {
+    if (remapModifiersEnabled() && event && typeof event.modifiers === 'number') {
+      event = { ...event, modifiers: swapModifierBits(event.modifiers) };
+    }
     const ok = rawTransmit(event);
     if (event?.type === 'pointer') {
       if (ok === false) {
@@ -158,11 +174,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (!code || code === 'Unidentified') return false;
     const bit = modifierBits[code] || 0;
     const caps = flags & 16;
+    const outCode = remapModifiersEnabled() ? swapModifierCode(code) : code;
     if (action === 'up') {
       if (!wireHeld.has(code)) return false;
       wireHeld.delete(code);
       const outMods = wireModMask() | caps;
-      const ok = transmit({ type: 'key', action: 'up', code, modifiers: outMods, repeat: false });
+      const ok = transmit({ type: 'key', action: 'up', code: outCode, modifiers: outMods, repeat: false });
       if (ok === false) {
         wireHeld.clear();
         return false;
@@ -170,7 +187,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return true;
     }
     const outMods = (bit ? (wireModMask() | bit) : (wireModMask() | (flags & 0x0f))) | caps;
-    const ok = transmit({ type: 'key', action: 'down', code, modifiers: outMods, repeat: Boolean(repeat) });
+    const ok = transmit({ type: 'key', action: 'down', code: outCode, modifiers: outMods, repeat: Boolean(repeat) });
     if (ok === false) {
       wireHeld.clear();
       return false;
@@ -385,16 +402,22 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   function hardwareKey(event) {
     if (!event.code || event.code === 'Unidentified') return;
     const down = event.type === 'keydown';
+    const rawMods = eventModifiers(event);
+    const effectiveMods = remapModifiersEnabled() ? swapModifierBits(rawMods) : rawMods;
+    const effectiveShift = (effectiveMods & 1) !== 0;
+    const effectiveCtrl = (effectiveMods & 2) !== 0;
+    const effectiveAlt = (effectiveMods & 4) !== 0;
+    const effectiveMeta = (effectiveMods & 8) !== 0;
     if (down && getHost?.()?.platform === 'windows' &&
-        event.ctrlKey && event.altKey && !event.metaKey &&
+        effectiveCtrl && effectiveAlt && !effectiveMeta &&
         (event.code === 'End' || event.code === 'Delete')) {
       event.preventDefault();
       if (!event.repeat) sendSas();
       return;
     }
     if (down && !event.repeat && onBeforePaste && event.code === 'KeyV' &&
-        ((event.metaKey && !event.shiftKey) || event.ctrlKey) && !event.altKey) {
-      const mods = eventModifiers(event);
+        ((effectiveMeta && !effectiveShift) || effectiveCtrl) && !effectiveAlt) {
+      const mods = rawMods;
       held.add(event.code);
       clearPendingPaste();
       let resolvePaste;
@@ -417,7 +440,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     }
     if (down && !event.repeat && onRemoteClipboardAction &&
         (event.code === 'KeyC' || event.code === 'KeyX') &&
-        ((event.metaKey && !event.shiftKey) || event.ctrlKey) && !event.altKey) {
+        ((effectiveMeta && !effectiveShift) || effectiveCtrl) && !effectiveAlt) {
       enqueue(() => onRemoteClipboardAction());
     }
     event.preventDefault();
